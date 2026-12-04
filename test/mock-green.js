@@ -20,6 +20,7 @@ const inst = (id) => {
   return instances.get(id);
 };
 let seq = 0;
+const sentLog = []; // всё, что «ушло» в WhatsApp: GET /_sent
 let partnerSeq = 0;
 
 function hook(id, payload, delay) {
@@ -45,6 +46,7 @@ function send(id, body) {
   if (phone.endsWith('55') && !i.tried.has(phone)) { i.tried.add(phone); return [500, { message: 'Internal error' }]; }
   const idMessage = `MOCK${Date.now().toString(36).toUpperCase()}${++seq}`;
   i.sent++;
+  sentLog.push({ id, phone, text: String(body.message ?? body.caption ?? '') });
   const status = (s, d) => hook(id, { typeWebhook: 'outgoingMessageStatus', chatId, idMessage, status: s, sendByApi: true }, d);
   if (phone.endsWith('13')) status('noAccount', 60);
   else { status('sent', 40); status('delivered', 120); status('read', 220); }
@@ -94,6 +96,7 @@ const server = http.createServer((req, res) => {
       if ('forceStatus' in body) i.forceStatus = body.forceStatus || 0;
       return out(200, { ok: true, state: i.state });
     }
+    if (url.pathname === '/_sent') return out(200, sentLog);
     if (url.pathname === '/_stats') {
       return out(200, Object.fromEntries([...instances].map(([k, v]) => [k, { state: v.state, webhookUrl: v.webhookUrl, sent: v.sent }])));
     }

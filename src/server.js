@@ -13,6 +13,7 @@ const { importFile, parseStandardFile } = require('./importer');
 const worker = require('./worker');
 const sms = require('./sms');
 const { handleWebhook, optOut } = require('./webhooks');
+const autoreply = require('./autoreply');
 const {
   TZ, dayInTz, daysBetween, normalizePhone, renderTemplate, makeToken, checkToken, safeEqual, csvCell
 } = require('./util');
@@ -517,11 +518,12 @@ const getCampaign = async (id) => {
 const parseIds = (json) => {try {return JSON.parse(json) || [];} catch {return [];}};
 
 async function campaignStats(c, instances, today) {
-  const rows = await db.prepare('SELECT status, COUNT(*) n, SUM(replied) r FROM messages WHERE campaign_id = ? GROUP BY status').all(c.id);
+  const rows = await db.prepare("SELECT status, COUNT(*) n, SUM(replied) r, COUNT(*) FILTER (WHERE auto_reply = 'sent') a FROM messages WHERE campaign_id = ? GROUP BY status").all(c.id);
   const by = {};
   let total = 0;
   let replied = 0;
-  for (const r of rows) {by[r.status] = r.n;total += r.n;replied += r.r || 0;}
+  let autoReplied = 0;
+  for (const r of rows) {by[r.status] = r.n;total += r.n;replied += r.r || 0;autoReplied += r.a || 0;}
   const g = (k) => by[k] || 0;
   const queue = g('pending') + g('sending');
   // ETA: день за днём с учётом прогрева, окна отправки и средней паузы
@@ -550,6 +552,7 @@ async function campaignStats(c, instances, today) {
     delivered: g('delivered') + g('read'),
     read: g('read'),
     replied,
+    auto_replied: autoReplied,
     failed: g('failed'),
     no_wa: g('no_wa'),
     skipped: g('skipped'),
@@ -568,6 +571,7 @@ async function campaignInput(b, prev) {
     text: String(b.text ?? prev?.text ?? '').slice(0, 4000),
     extra_texts: JSON.stringify((Array.isArray(b.extra_texts) ? b.extra_texts : parseIds(prev?.extra_texts || '[]')).
     map((t) => String(t ?? '').slice(0, 4000)).filter((t) => t.trim()).slice(0, 9)),
+    reply_text: String(b.reply_text ?? prev?.reply_text ?? '').slice(0, 4000).trim(),
     media_url: b.media_url !== undefined ? String(b.media_url || '').trim() || null : prev?.media_url ?? null,
     media_name: b.media_name !== undefined ? String(b.media_name || '').trim().slice(0, 200) || null : prev?.media_name ?? null,
     list_id: b.list_id !== undefined ? b.list_id === null || b.list_id === '' ? null : Number(b.list_id) : prev?.list_id ?? null,
@@ -608,8 +612,8 @@ app.get('/api/campaigns/:id', async (req, res) => await sendCampaign(res, req.pa
 
 app.post('/api/campaigns', async (req, res) => {
   const c = await campaignInput(req.body || {}, null);
-  const id = (await db.prepare(`INSERT INTO campaigns(name, text, extra_texts, media_url, media_name, list_id, instance_ids, delay_min, delay_max, hour_from, hour_to, check_wa, created_at)
-    VALUES (@name, @text, @extra_texts, @media_url, @media_name, @list_id, @instance_ids, @delay_min, @delay_max, @hour_from, @hour_to, @check_wa, @created_at)`).
+  const id = (await db.prepare(`INSERT INTO campaigns(name, text, extra_texts, reply_text, media_url, media_name, list_id, instance_ids, delay_min, delay_max, hour_from, hour_to, check_wa, created_at)
+    VALUES (@name, @text, @extra_texts, @reply_text, @media_url, @media_name, @list_id, @instance_ids, @delay_min, @delay_max, @hour_from, @hour_to, @check_wa, @created_at)`).
   run({ ...c, created_at: Date.now() })).lastInsertRowid;
   await sendCampaign(res, id);
 });
@@ -620,7 +624,7 @@ app.put('/api/campaigns/:id', async (req, res) => {
   const b = { ...(req.body || {}) };
   if (prev.status !== 'draft') delete b.list_id; // базу можно менять только в черновике
   const c = await campaignInput(b, prev);
-  await db.prepare(`UPDATE campaigns SET name=@name, text=@text, extra_texts=@extra_texts, media_url=@media_url, media_name=@media_name, list_id=@list_id,
+  await db.prepare(`UPDATE campaigns SET name=@name, text=@text, extra_texts=@extra_texts, reply_text=@reply_text, media_url=@media_url, media_name=@media_name, list_id=@list_id,
     instance_ids=@instance_ids, delay_min=@delay_min, delay_max=@delay_max, hour_from=@hour_from, hour_to=@hour_to, check_wa=@check_wa
     WHERE id=@id`).run({ ...c, id: prev.id });
   await sendCampaign(res, prev.id);
@@ -946,6 +950,7 @@ initDb().then(() => {
     console.log(`Pulse WhatsApp: http://localhost:${PORT} (TZ ${TZ})`);
     worker.start().catch((e) => {console.error('worker start', e);monitoring.captureError(e, 'worker-start');});
     sms.start().catch((e) => {console.error('sms start', e);monitoring.captureError(e, 'sms-start');});
+    autoreply.start().catch((e) => {console.error('autoreply start', e);monitoring.captureError(e, 'autoreply-start');});
   });
 }).catch(async (e) => {
   console.error('Database initialization failed', e);
@@ -957,6 +962,7 @@ for (const sig of ['SIGINT', 'SIGTERM']) {
   process.on(sig, () => {
     worker.stop();
     sms.stop();
+    autoreply.stop();
     const exit = () => db.close().finally(() => monitoring.flush().finally(() => process.exit(0)));
     if (server) server.close(exit);
     else exit();

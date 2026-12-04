@@ -153,6 +153,11 @@ CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
   await query('CREATE INDEX IF NOT EXISTS sms_messages_smsid ON sms_messages(sms_id) WHERE sms_id IS NOT NULL');
   // дополнительные варианты текста рассылки: каждому получателю уходит один из вариантов
   await query("ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS extra_texts TEXT NOT NULL DEFAULT '[]'");
+  // автоответ рассылки: текст, который один раз уходит клиенту, когда он ответил на сообщение
+  await query("ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS reply_text TEXT NOT NULL DEFAULT ''");
+  await query('ALTER TABLE messages ADD COLUMN IF NOT EXISTS auto_reply TEXT');
+  await query('ALTER TABLE messages ADD COLUMN IF NOT EXISTS auto_reply_at BIGINT');
+  await query("CREATE INDEX IF NOT EXISTS messages_auto_reply ON messages(auto_reply_at) WHERE auto_reply = 'pending'");
   await query('INSERT INTO settings(key, value) VALUES (?, ?) ON CONFLICT DO NOTHING',
     ['stop_words', 'стоп, stop, отписка, отписаться, отпишите, не пишите, unsubscribe']);
   await db.transaction(async () => {

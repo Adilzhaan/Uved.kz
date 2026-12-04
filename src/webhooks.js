@@ -1,6 +1,7 @@
 'use strict';
 const { db, logEvent, getSetting } = require('./db');
 const worker = require('./worker');
+const autoreply = require('./autoreply');
 
 const RANK = { sent: 1, delivered: 2, read: 3 };
 
@@ -84,6 +85,7 @@ async function onIncoming(body) {
   await db.prepare(`UPDATE messages SET replied = 1 WHERE id = (
     SELECT id FROM messages WHERE phone = ? AND sent_at IS NOT NULL ORDER BY sent_at DESC, id DESC LIMIT 1)`).run(phone);
   if (isStop) await optOut(phone, 'ответ со стоп-словом');
+  else await autoreply.schedule(phone);
 }
 
 async function onStateChanged(body) {

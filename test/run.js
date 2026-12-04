@@ -390,6 +390,32 @@ async function apiTests() {
   assert.strictEqual((await call('DELETE', `/api/templates/${tpl.id}`)).http, 200);
   ok('шаблоны: стартовый набор, создание, изменение, удаление');
 
+  // Автоответ: клиент ответил на рассылку — ему один раз уходит заданный текст
+  console.log('Автоответ');
+  const arForm = new FormData();
+  arForm.append('file', new Blob(['phone;name\n77013330021;Алия\n77013330031;Ерлан\n77013330001;Молчун']), 'ar.csv');
+  arForm.append('name', 'Автоответ база');
+  const arList = await call('POST', '/api/import', arForm);
+  const arInst = (await instances()).find((i) => i.enabled && i.state === 'authorized');
+  assert.ok(arInst, 'нужен рабочий номер');
+  await call('PATCH', `/api/instances/${arInst.id}`, { daily_limit_start: 500, daily_limit_max: 500 });
+  const ar = await mk('С автоответом', [arInst.id], { list_id: arList.list_id, reply_text: '  {Спасибо|Благодарим}, {name}! Менеджер скоро напишет.  ' });
+  assert.strictEqual(ar.reply_text, '{Спасибо|Благодарим}, {name}! Менеджер скоро напишет.');
+  await post(`/api/campaigns/${ar.id}/start`);
+  const sentTo = async (end) => (await mock('/_sent')).filter((m) => m.phone.endsWith(end)).map((m) => m.text);
+  await until(async () => (await sentTo('30021')).length === 2, 'автоответ ушёл', 20000);
+  assert.match((await sentTo('30021'))[1], /^(Спасибо|Благодарим), Алия! Менеджер скоро напишет\.$/);
+  await until(async () => (await campaign(ar.id)).status === 'finished', 'рассылка с автоответом finished', 20000);
+  await sleep(1500); // мок отвечает и на автоответ — второй раз писать нельзя
+  assert.strictEqual((await sentTo('30021')).length, 2, 'автоответ уходит один раз');
+  assert.strictEqual((await sentTo('30031')).length, 1, 'написавшему «Стоп» автоответ не уходит');
+  assert.strictEqual((await sentTo('30001')).length, 1, 'молчавшему автоответ не уходит');
+  assert.strictEqual((await campaign(ar.id)).stats.auto_replied, 1);
+  const arChat = await get('/api/chats/77013330021');
+  assert.ok(arChat.items.some((m) => m.dir === 'out' && /Менеджер скоро напишет/.test(m.text)), 'автоответ виден в чате');
+  await call('DELETE', '/api/optouts/77013330031');
+  ok('автоответ: один раз ответившему, с именем; «Стоп» и молчавшие не получают; виден в чате и в статистике');
+
   // SMS-рассылки через SMSC
   console.log('SMS');
   const smsList = async (name, phones) => {
@@ -609,7 +635,7 @@ async function main() {
   run('test/mock-green.js', { MOCK_PORT: String(MOCK_PORT) });
   const startServer = () => run('src/server.js', {
     PORT: String(PORT), DATA_DIR: TMP, ADMIN_LOGIN: 'boss', ADMIN_PASSWORD: 'testpass', PUBLIC_URL: BASE, WEBHOOK_SECRET: 'whsecret',
-    SESSION_SECRET: 'test-session-secret', GSHEETS_EXPORT_BASE: MOCK, GREEN_PARTNER_TOKEN: 'partnertoken', GREEN_PARTNER_URL: MOCK, MAX_NUMBERS: '4', SMSC_API_KEY: 'smskey', SMSC_URL: MOCK, SMS_DELAY_MS: '0', SMS_RETRY_MS: '300', SMS_TICK_MS: '30', TZ_NAME: 'Asia/Almaty', MIN_DELAY_SEC: '0', TICK_MS: '40', RETRY_DELAY_SEC: '1', POLL_SEC: '60',
+    SESSION_SECRET: 'test-session-secret', GSHEETS_EXPORT_BASE: MOCK, GREEN_PARTNER_TOKEN: 'partnertoken', GREEN_PARTNER_URL: MOCK, MAX_NUMBERS: '4', SMSC_API_KEY: 'smskey', SMSC_URL: MOCK, SMS_DELAY_MS: '0', SMS_RETRY_MS: '300', SMS_TICK_MS: '30', AUTOREPLY_DELAY_MIN_SEC: '0', AUTOREPLY_DELAY_MAX_SEC: '0', AUTOREPLY_TICK_MS: '40', TZ_NAME: 'Asia/Almaty', MIN_DELAY_SEC: '0', TICK_MS: '40', RETRY_DELAY_SEC: '1', POLL_SEC: '60',
   });
   startServer();
   await waitHttp(`${MOCK}/_stats`);
