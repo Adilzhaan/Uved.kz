@@ -469,8 +469,12 @@ async function restartTest(startServer) {
   await new Promise((r) => children[1].once('exit', r));
   const row = (await testPool.query("SELECT id FROM messages WHERE status = 'pending' LIMIT 1")).rows[0];
   await testPool.query("UPDATE messages SET status = 'sending' WHERE id = $1", [row.id]);
+  // адрес уведомлений у номера «сбился» — после старта сервер должен вернуть свой
+  await mock('/waInstance1001/setSettings/goodtoken', { webhookUrl: 'https://old.example/webhook/x' });
   children[1] = startServer();
   await waitHttp(`${BASE}/api/login`);
+  await until(async () => (await mock('/_stats'))['1001'].webhookUrl === `${BASE}/webhook/whsecret`, 'вебхук восстановлен', 10000);
+  ok('при старте сервер сам возвращает свой адрес вебхука номеру');
   await until(async () => (await testPool.query('SELECT status FROM messages WHERE id = $1', [row.id])).rows[0].status === 'pending', 'sending → pending');
   ok('при старте сервера «sending» возвращается в «pending»');
 }

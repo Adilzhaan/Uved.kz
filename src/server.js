@@ -191,6 +191,21 @@ async function installWebhook(inst) {
     webhookUrl: webhookUrl(), outgoingWebhook: 'yes', stateWebhook: 'yes', incomingWebhook: 'yes'
   });
 }
+/** При старте сверяем адрес уведомлений у каждого номера: если он чужой или выключен — ставим свой.
+ *  Без этого после смены адреса сайта перестают приходить ответы клиентов, статусы и «СТОП». */
+async function syncWebhooks() {
+  if (!PUBLIC_URL || !WEBHOOK_SECRET) return;
+  for (const inst of await db.prepare('SELECT * FROM instances').all()) {
+    try {
+      const s = (await client(inst).getSettings()) || {};
+      if (s.webhookUrl === webhookUrl() && s.incomingWebhook === 'yes' && s.outgoingWebhook === 'yes' && s.stateWebhook === 'yes') continue;
+      await installWebhook(inst);
+      await logEvent(`Номер «${inst.name}»: приём ответов и статусов настроен заново`, 'info', inst.id);
+    } catch (e) {
+      console.warn(`webhook sync «${inst.name}»: ${e.message}`);
+    }
+  }
+}
 const greenError = (e) => new HttpError(e.status === 401 || e.status === 403 ? 400 : 502, `GREEN-API: ${e.message}`);
 
 app.get('/api/instances', async (req, res) => {
@@ -950,6 +965,7 @@ initDb().then(() => {
     console.log(`Pulse WhatsApp: http://localhost:${PORT} (TZ ${TZ})`);
     worker.start().catch((e) => {console.error('worker start', e);monitoring.captureError(e, 'worker-start');});
     sms.start().catch((e) => {console.error('sms start', e);monitoring.captureError(e, 'sms-start');});
+    syncWebhooks().catch((e) => {console.error('webhook sync', e);monitoring.captureError(e, 'webhook-sync');});
     autoreply.start().catch((e) => {console.error('autoreply start', e);monitoring.captureError(e, 'autoreply-start');});
   });
 }).catch(async (e) => {

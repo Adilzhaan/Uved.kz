@@ -141,7 +141,8 @@ const server = http.createServer((req, res) => {
         return out(200, { status: true, code: 'ABCD1234' });
       case 'logout': i.state = 'notAuthorized'; i.qrRequests = 0; return out(200, { isLogout: true });
       case 'getWaSettings': return out(200, { wid: `7700${id}@c.us`, phone: `7700${id}`, stateInstance: i.state });
-      case 'setSettings': if (body.webhookUrl !== undefined) i.webhookUrl = body.webhookUrl; return out(200, { saveSettings: true });
+      case 'getSettings': return out(200, { webhookUrl: i.webhookUrl, incomingWebhook: i.hooks?.incomingWebhook || 'no', outgoingWebhook: i.hooks?.outgoingWebhook || 'no', stateWebhook: i.hooks?.stateWebhook || 'no' });
+      case 'setSettings': if (body.webhookUrl !== undefined) i.webhookUrl = body.webhookUrl; i.hooks = { ...i.hooks, ...body }; return out(200, { saveSettings: true });
       case 'checkWhatsapp': return out(200, { existsWhatsapp: !String(body.phoneNumber).endsWith('13') });
       case 'sendMessage':
       case 'sendFileByUrl': return out(...send(id, body));

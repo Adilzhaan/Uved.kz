@@ -46,6 +46,7 @@ function client(inst) {
     getAuthorizationCode: (phone) => call('getAuthorizationCode', { phoneNumber: Number(phone) }),
     logout: () => call('logout'),
     getWaSettings: () => call('getWaSettings'),
+    getSettings: () => call('getSettings'),
     setSettings: (settings) => call('setSettings', settings),
     checkWhatsapp: (phone) => call('checkWhatsapp', { phoneNumber: Number(phone) }),
     sendMessage: (phone, message) => call('sendMessage', { chatId: chatId(phone), message }),
