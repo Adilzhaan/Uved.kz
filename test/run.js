@@ -511,6 +511,18 @@ async function uiTests() {
     await page.waitForSelector('dialog .kv');
     await page.click('dialog [data-act=instance-refresh]');
     await page.click('dialog [data-act=close]');
+    // переименование номера: с карточки и из окна номера
+    await page.click('.number-card:has-text("Номер A") [data-act=instance-rename]');
+    assert.strictEqual(await page.inputValue('#i-name'), 'Номер A');
+    await page.fill('#i-name', 'Отдел продаж');
+    await page.click('button[form=instance-rename-form]');
+    await page.waitForSelector('.number-card:has-text("Отдел продаж")');
+    assert.ok((await instances()).some((i) => i.id_instance === '1001' && i.name === 'Отдел продаж'), 'название сохранено на сервере');
+    await page.click('button.campaign-name:has-text("Отдел продаж")');
+    await page.click('dialog [data-act=instance-rename]');
+    await page.fill('#i-name', 'Номер A');
+    await page.click('button[form=instance-rename-form]');
+    await page.waitForSelector('.number-card:has-text("Номер A")');
     await page.click('[data-act=instance-new]'); // ручное добавление
     await page.fill('#i-name', 'Номер C');
     await page.fill('#i-id', '1003');

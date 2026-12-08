@@ -623,7 +623,7 @@ function numberCard(i) {
 <header><button class="campaign-name" data-act="instance-open" data-id="${i.id}"><span><strong>${esc(i.name)}</strong><small>${i.phone ? phoneFmt(i.phone) : "Ждёт подключения"}</small></span></button>${badge(instanceStates, i.state)}</header>
 <div class="number-today"><span class="number-today-label">Сегодня отправлено</span><p class="number-today-figure"><strong>${num(i.sent_today)}</strong><span>из ${num(i.limit_today)}</span><span class="number-left">${i.sent_today >= i.limit_today ? "лимит выбран" : `осталось ${num(i.limit_today - i.sent_today)}`}</span></p><div class="big-progress" role="progressbar" aria-valuemin="0" aria-valuemax="${i.limit_today}" aria-valuenow="${i.sent_today}" aria-label="Дневной лимит"><span style="width:${share(i.sent_today, i.limit_today)}%"></span></div>${pace}${note ? `<p class="number-status">${note}</p>` : ""}</div>
 <dl class="number-stats">${stat("Отправлено", i.sent_total)}${stat("Доставлено", i.delivered_total)}${stat("Прочитано", i.read_total)}${stat("Ответили", i.replied_total)}</dl>
-<div class="number-foot">${on ? `<label class="switch"><input type="checkbox" data-toggle-number="${i.id}" ${i.enabled ? "checked" : ""}/><span class="switch-track"></span><span>${i.enabled ? "В рассылках" : "Не в рассылках"}</span></label>` : a("Подключить по QR", "qr", "instance-qr", "primary compact")}<div class="row-actions">${on && i.enabled ? `<button type="button" class="icon-button" data-act="manual-message" data-id="${i.id}" aria-label="Написать с этого номера" title="Написать с этого номера">${icon("message")}</button>` : ""}${a("Подробнее", null, "instance-open", "compact text")}</div></div>
+<div class="number-foot">${on ? `<label class="switch"><input type="checkbox" data-toggle-number="${i.id}" ${i.enabled ? "checked" : ""}/><span class="switch-track"></span><span>${i.enabled ? "В рассылках" : "Не в рассылках"}</span></label>` : a("Подключить по QR", "qr", "instance-qr", "primary compact")}<div class="row-actions">${on && i.enabled ? `<button type="button" class="icon-button" data-act="manual-message" data-id="${i.id}" aria-label="Написать с этого номера" title="Написать с этого номера">${icon("message")}</button>` : ""}<button type="button" class="icon-button" data-act="instance-rename" data-id="${i.id}" aria-label="Изменить название" title="Изменить название">${icon("edit")}</button>${a("Подробнее", null, "instance-open", "compact text")}</div></div>
 </article>`;
 }
 function numbersPage() {
@@ -734,8 +734,21 @@ function instanceDetail(id) {
     esc(i.name),
     `${badge(instanceStates, i.state)}<dl class="kv"><dt>Телефон</dt><dd>${phoneFmt(i.phone)}</dd><dt>ID подключения</dt><dd>${esc(i.id_instance)}</dd></dl><div class="stat-grid"><div><strong>${num(i.sent_today)}</strong><small>сегодня из ${num(i.limit_today)}</small></div><div><strong>${num(i.sent_total)}</strong><small>отправлено всего</small></div><div><strong>${num(i.delivered_total)}</strong><small>доставлено</small></div><div><strong>${num(i.read_total)}</strong><small>прочитано</small></div><div><strong>${num(i.replied_total)}</strong><small>ответили</small></div><div><strong>${num(i.failed_total)}</strong><small>не доставлено</small></div></div>${weekChart(i)}<div class="actions-row">${i.state === "authorized" && i.enabled ? a("Написать сообщение", "message", "manual-message", "primary") : ""}${a("Обновить статус", "refresh", "instance-refresh")}${i.state === "authorized" ? a("Отключить WhatsApp", "logout", "instance-logout", "danger-button") : a("Подключить по QR", "qr", "instance-qr", "primary")}</div>`,
     a("Удалить номер", "trash", "instance-delete", "text danger-button") +
+      a("Изменить название", "edit", "instance-rename") +
       button("Закрыть", null, "close"),
   );
+}
+function renameInstanceDialog(id) {
+  const i = data.instances.find((x) => x.id === Number(id));
+  if (!i) return;
+  dialogState = { kind: "form" };
+  modal(
+    "Название номера",
+    `<form id="instance-rename-form" data-id="${i.id}"><div class="field"><label for="i-name">Название</label><input id="i-name" name="name" value="${esc(i.name)}" maxlength="80" required placeholder="Например, Отдел продаж"/><small>Видно только вам в панели. ${i.phone ? `Телефон ${phoneFmt(i.phone)} не меняется.` : "На подключение не влияет."}</small></div></form>`,
+    button("Отмена", null, "close") +
+      `<button type="submit" form="instance-rename-form" class="button primary">${icon("check")}Сохранить</button>`,
+  );
+  $("#i-name").select();
 }
 function qrDialog(id) {
   const i = data.instances.find((x) => x.id === Number(id));
@@ -1383,6 +1396,7 @@ const actions = {
   },
   "instance-qr": (el) => qrDialog(el.dataset.id),
   "instance-code": (el) => codeDialog(el.dataset.id),
+  "instance-rename": (el) => renameInstanceDialog(el.dataset.id),
   "add-mode": (el) => addConnectionDialog(el.dataset.mode),
   "instance-refresh": (el) =>
     instanceAction(
@@ -1654,6 +1668,17 @@ const submitters = {
     closeDialog();
     toast("Шаблон сохранён");
     goPage("templates");
+    await refresh();
+  },
+  "instance-rename-form": async (form) => {
+    const name = form.elements.name.value.trim();
+    if (!name) return;
+    await api(`/instances/${form.dataset.id}`, {
+      method: "PATCH",
+      body: { name },
+    });
+    closeDialog();
+    toast("Название изменено");
     await refresh();
   },
   "instance-form": async (form) =>
