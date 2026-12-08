@@ -85,8 +85,12 @@ function nextSend(id) {
   { next_send_at: null, pause_ms: 0, long_rest: false };
 }
 
-/** Дневной лимит с прогревом: min(max, start + step × дней с первой отправки) */
+/**
+ * Дневной лимит номера. По умолчанию его нет (daily_limit_max = 0) — возвращаем null.
+ * Если лимит задан вручную: min(max, start + step × дней с первой отправки).
+ */
 function dailyLimit(inst, today = dayInTz()) {
+  if (!inst.daily_limit_max) return null;
   const days = inst.first_send_day ? Math.max(0, daysBetween(inst.first_send_day, today)) : 0;
   return Math.min(inst.daily_limit_max, inst.daily_limit_start + inst.warmup_step * days);
 }
@@ -255,7 +259,8 @@ async function tickOnce() {
       await prime(inst, s, mine[0]);
       if (Date.now() < s.nextAt) continue;
     }
-    if ((await sentToday(inst.id, today)) >= dailyLimit(inst, today)) continue;
+    const limit = dailyLimit(inst, today);
+    if (limit !== null && (await sentToday(inst.id, today)) >= limit) continue;
     for (const camp of mine) {
       const msg = await qClaim.get(inst.id, camp.id);
       if (!msg) continue;

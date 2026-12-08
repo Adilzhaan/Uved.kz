@@ -290,10 +290,10 @@ app.patch('/api/instances/:id', async (req, res) => {
   const next = {
     name: b.name !== undefined ? String(b.name).trim().slice(0, 80) || inst.name : inst.name,
     daily_limit_start: b.daily_limit_start !== undefined ? int(b.daily_limit_start, inst.daily_limit_start, 1, 5000) : inst.daily_limit_start,
-    daily_limit_max: b.daily_limit_max !== undefined ? int(b.daily_limit_max, inst.daily_limit_max, 1, 5000) : inst.daily_limit_max,
+    daily_limit_max: b.daily_limit_max !== undefined ? int(b.daily_limit_max, inst.daily_limit_max, 0, 5000) : inst.daily_limit_max, // 0 — без лимита
     warmup_step: b.warmup_step !== undefined ? int(b.warmup_step, inst.warmup_step, 0, 1000) : inst.warmup_step
   };
-  if (next.daily_limit_max < next.daily_limit_start) next.daily_limit_max = next.daily_limit_start;
+  if (next.daily_limit_max && next.daily_limit_max < next.daily_limit_start) next.daily_limit_max = next.daily_limit_start;
   await db.prepare('UPDATE instances SET name = ?, daily_limit_start = ?, daily_limit_max = ?, warmup_step = ? WHERE id = ?').
   run(next.name, next.daily_limit_start, next.daily_limit_max, next.warmup_step, inst.id);
   if (b.enabled !== undefined) {
@@ -532,6 +532,16 @@ const getCampaign = async (id) => {
 };
 const parseIds = (json) => {try {return JSON.parse(json) || [];} catch {return [];}};
 
+/** Сумма дневных лимитов; null, если хотя бы у одного номера лимита нет */
+function sumLimits(insts, today) {
+  let sum = 0;
+  for (const i of insts) {
+    const limit = worker.dailyLimit(i, today);
+    if (limit === null) return null;
+    sum += limit;
+  }
+  return sum;
+}
 async function campaignStats(c, instances, today) {
   const rows = await db.prepare("SELECT status, COUNT(*) n, SUM(replied) r, COUNT(*) FILTER (WHERE auto_reply = 'sent') a FROM messages WHERE campaign_id = ? GROUP BY status").all(c.id);
   const by = {};
@@ -554,7 +564,7 @@ async function campaignStats(c, instances, today) {
       let cap = 0;
       for (const i of mine) {
         const days = (i.first_send_day ? Math.max(0, daysBetween(i.first_send_day, today)) : 0) + eta;
-        cap += Math.min(windowCap, i.daily_limit_max, i.daily_limit_start + i.warmup_step * days);
+        cap += i.daily_limit_max ? Math.min(windowCap, i.daily_limit_max, i.daily_limit_start + i.warmup_step * days) : windowCap;
       }
       if (cap <= 0) {eta = null;break;}
       left -= cap;
@@ -573,7 +583,7 @@ async function campaignStats(c, instances, today) {
     skipped: g('skipped'),
     queue,
     eta_days: eta,
-    daily_capacity: mine.reduce((n, i) => n + worker.dailyLimit(i, today), 0)
+    daily_capacity: sumLimits(mine, today)
   };
 }
 async function campaignView(c, instances, today) {
@@ -923,8 +933,7 @@ app.get('/api/overview', async (req, res) => {
     instances_active: active.length,
     instances_stopped: insts.filter((i) => !i.enabled && i.disabled_reason && i.disabled_reason !== 'Выключен вручную').length,
     sent_today: sentCounts.reduce((n, count) => n + count, 0),
-    limit_today: insts.filter((i, index) => active.includes(i) || sentCounts[index] > 0).
-    reduce((n, i) => n + worker.dailyLimit(i, today), 0),
+    limit_today: sumLimits(insts.filter((i, index) => active.includes(i) || sentCounts[index] > 0), today),
     queue: (await db.prepare(`SELECT COUNT(*) n FROM messages m JOIN campaigns c ON c.id = m.campaign_id
       WHERE c.status IN ('running', 'paused') AND m.status IN ('pending', 'sending')`).get()).n,
     incoming: (await db.prepare('SELECT COUNT(*) n FROM incoming').get()).n,

@@ -294,7 +294,7 @@ function campaignForm(existing = null, copy = false, preset = null) {
 <div class="actions-row">${button("Посмотреть, как это увидят получатели", "eye", "preview")}</div><div id="preview" class="preview-list" aria-live="polite"></div>
 <details class="advanced"><summary>Дополнительные настройки</summary>
 <div class="field"><label for="c-name">Название рассылки</label><input id="c-name" name="name" value="${esc(c.name)}" maxlength="120" required/></div>
-<div class="field"><label>С каких номеров отправлять</label><div class="checks">${data.instances.map((i) => `<label class="check"><input type="checkbox" name="instance" value="${i.id}" ${c.instance_ids.includes(i.id) ? "checked" : ""}/>${esc(i.name)} <span class="muted">· до ${num(i.limit_today)} в день${i.state === "authorized" ? "" : " · не подключён"}</span></label>`).join("")}</div></div>
+<div class="field"><label>С каких номеров отправлять</label><div class="checks">${data.instances.map((i) => `<label class="check"><input type="checkbox" name="instance" value="${i.id}" ${c.instance_ids.includes(i.id) ? "checked" : ""}/>${esc(i.name)} <span class="muted">${i.limit_today == null ? "" : `· до ${num(i.limit_today)} в день`}${i.state === "authorized" ? "" : " · не подключён"}</span></label>`).join("")}</div></div>
 <div class="form-grid"><div class="field"><label>Перерыв между сообщениями</label>${paceSelects(c, "c-pace")}<small>Выбирается случайно в этих границах после каждого сообщения. Раз в 15–25 сообщений номер сам отдыхает 12–20 минут. Менять перерыв можно и во время рассылки.</small></div>
 <div class="field"><label for="c-hfrom">Часы отправки</label><div class="form-grid"><input id="c-hfrom" name="hour_from" type="number" min="0" max="23" value="${c.hour_from}" required aria-label="Час с"/><input name="hour_to" type="number" min="1" max="24" value="${c.hour_to}" required aria-label="Час до"/></div><small>Время ${esc(tz)}.</small></div></div>
 <div class="field" style="margin-top:17px"><label class="check"><input type="checkbox" name="check_wa" ${c.check_wa ? "checked" : ""}/>Сначала проверять, есть ли у номера WhatsApp</label></div>
@@ -373,6 +373,8 @@ function tickCountdowns() {
   }
 }
 setInterval(tickCountdowns, 1000);
+// Дневной лимит номера выбран; у номера без лимита (limit_today = null) — никогда
+const limitHit = (i) => i.limit_today != null && i.sent_today >= i.limit_today;
 // Номера рассылки, которые сейчас выдерживают перерыв
 function waitingNumbers(c) {
   if (c.status !== "running" || !c.stats.queue) return [];
@@ -381,7 +383,7 @@ function waitingNumbers(c) {
       c.instance_ids.includes(i.id) &&
       isReady(i) &&
       i.next_send_at &&
-      i.sent_today < i.limit_today,
+      !limitHit(i),
   );
 }
 // Компактный отсчёт для списка рассылок: ближайшая отправка
@@ -422,7 +424,7 @@ function campaignHint(c) {
     ) % 24;
   if (hour < c.hour_from || hour >= c.hour_to)
     return `Сейчас нерабочее время. Отправка идёт с ${c.hour_from}:00 до ${c.hour_to}:00 и продолжится автоматически.`;
-  if (ready.every((i) => i.sent_today >= i.limit_today))
+  if (ready.every(limitHit))
     return "Дневной лимит номера на сегодня исчерпан — так мы бережём номер от блокировки. Завтра отправка продолжится сама.";
   return st.eta_days
     ? `Отправка идёт. Осталось примерно ${num(st.eta_days)} дн.`
@@ -610,7 +612,7 @@ function numberCard(i) {
     ? "Номер не подключён — сообщения с него не уходят."
     : !i.enabled
       ? `${!i.disabled_reason || i.disabled_reason === "Выключен вручную" ? "Выключен вручную" : `Выключен: ${esc(i.disabled_reason)}`}. Сообщения с него не уходят.`
-      : i.sent_today >= i.limit_today
+      : limitHit(i)
         ? "Лимит на сегодня выбран — продолжит завтра."
         : "";
   const pace =
@@ -621,7 +623,7 @@ function numberCard(i) {
     `<div><dt>${label}</dt><dd>${num(value)}</dd></div>`;
   return `<article class="number-card${on && i.enabled ? "" : " is-off"}" data-number="${i.id}">
 <header><button class="campaign-name" data-act="instance-open" data-id="${i.id}"><span><strong>${esc(i.name)}</strong><small>${i.phone ? phoneFmt(i.phone) : "Ждёт подключения"}</small></span></button>${badge(instanceStates, i.state)}</header>
-<div class="number-today"><span class="number-today-label">Сегодня отправлено</span><p class="number-today-figure"><strong>${num(i.sent_today)}</strong><span>из ${num(i.limit_today)}</span><span class="number-left">${i.sent_today >= i.limit_today ? "лимит выбран" : `осталось ${num(i.limit_today - i.sent_today)}`}</span></p><div class="big-progress" role="progressbar" aria-valuemin="0" aria-valuemax="${i.limit_today}" aria-valuenow="${i.sent_today}" aria-label="Дневной лимит"><span style="width:${share(i.sent_today, i.limit_today)}%"></span></div>${pace}${note ? `<p class="number-status">${note}</p>` : ""}</div>
+<div class="number-today"><span class="number-today-label">Сегодня отправлено</span><p class="number-today-figure"><strong>${num(i.sent_today)}</strong>${i.limit_today == null ? "" : `<span>из ${num(i.limit_today)}</span><span class="number-left">${limitHit(i) ? "лимит выбран" : `осталось ${num(i.limit_today - i.sent_today)}`}</span>`}</p>${i.limit_today == null ? "" : `<div class="big-progress" role="progressbar" aria-valuemin="0" aria-valuemax="${i.limit_today}" aria-valuenow="${i.sent_today}" aria-label="Дневной лимит"><span style="width:${share(i.sent_today, i.limit_today)}%"></span></div>`}${pace}${note ? `<p class="number-status">${note}</p>` : ""}</div>
 <dl class="number-stats">${stat("Отправлено", i.sent_total)}${stat("Доставлено", i.delivered_total)}${stat("Прочитано", i.read_total)}${stat("Ответили", i.replied_total)}</dl>
 <div class="number-foot">${on ? `<label class="switch"><input type="checkbox" data-toggle-number="${i.id}" ${i.enabled ? "checked" : ""}/><span class="switch-track"></span><span>${i.enabled ? "В рассылках" : "Не в рассылках"}</span></label>` : a("Подключить по QR", "qr", "instance-qr", "primary compact")}<div class="row-actions">${on && i.enabled ? `<button type="button" class="icon-button" data-act="manual-message" data-id="${i.id}" aria-label="Написать с этого номера" title="Написать с этого номера">${icon("message")}</button>` : ""}<button type="button" class="icon-button" data-act="instance-rename" data-id="${i.id}" aria-label="Изменить название" title="Изменить название">${icon("edit")}</button>${a("Подробнее", null, "instance-open", "compact text")}</div></div>
 </article>`;
@@ -732,7 +734,7 @@ function instanceDetail(id) {
     button(label, ic, act, cls, `data-id="${i.id}"`);
   modal(
     esc(i.name),
-    `${badge(instanceStates, i.state)}<dl class="kv"><dt>Телефон</dt><dd>${phoneFmt(i.phone)}</dd><dt>ID подключения</dt><dd>${esc(i.id_instance)}</dd></dl><div class="stat-grid"><div><strong>${num(i.sent_today)}</strong><small>сегодня из ${num(i.limit_today)}</small></div><div><strong>${num(i.sent_total)}</strong><small>отправлено всего</small></div><div><strong>${num(i.delivered_total)}</strong><small>доставлено</small></div><div><strong>${num(i.read_total)}</strong><small>прочитано</small></div><div><strong>${num(i.replied_total)}</strong><small>ответили</small></div><div><strong>${num(i.failed_total)}</strong><small>не доставлено</small></div></div>${weekChart(i)}<div class="actions-row">${i.state === "authorized" && i.enabled ? a("Написать сообщение", "message", "manual-message", "primary") : ""}${a("Обновить статус", "refresh", "instance-refresh")}${i.state === "authorized" ? a("Отключить WhatsApp", "logout", "instance-logout", "danger-button") : a("Подключить по QR", "qr", "instance-qr", "primary")}</div>`,
+    `${badge(instanceStates, i.state)}<dl class="kv"><dt>Телефон</dt><dd>${phoneFmt(i.phone)}</dd><dt>ID подключения</dt><dd>${esc(i.id_instance)}</dd></dl><div class="stat-grid"><div><strong>${num(i.sent_today)}</strong><small>${i.limit_today == null ? "сегодня" : `сегодня из ${num(i.limit_today)}`}</small></div><div><strong>${num(i.sent_total)}</strong><small>отправлено всего</small></div><div><strong>${num(i.delivered_total)}</strong><small>доставлено</small></div><div><strong>${num(i.read_total)}</strong><small>прочитано</small></div><div><strong>${num(i.replied_total)}</strong><small>ответили</small></div><div><strong>${num(i.failed_total)}</strong><small>не доставлено</small></div></div>${weekChart(i)}<div class="actions-row">${i.state === "authorized" && i.enabled ? a("Написать сообщение", "message", "manual-message", "primary") : ""}${a("Обновить статус", "refresh", "instance-refresh")}${i.state === "authorized" ? a("Отключить WhatsApp", "logout", "instance-logout", "danger-button") : a("Подключить по QR", "qr", "instance-qr", "primary")}</div>`,
     a("Удалить номер", "trash", "instance-delete", "text danger-button") +
       a("Изменить название", "edit", "instance-rename") +
       button("Закрыть", null, "close"),

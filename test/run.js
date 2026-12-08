@@ -123,6 +123,7 @@ async function apiTests() {
   assert.strictEqual(A.status, 200);
   assert.strictEqual(A.webhook, 'ok');
   assert.strictEqual(A.api_token, undefined, 'токен не должен уходить на фронт');
+  assert.strictEqual(A.limit_today, null, 'у нового номера дневного лимита нет');
   assert.strictEqual((await mock('/_stats'))['1001'].webhookUrl, `${BASE}/webhook/whsecret`);
   ok('неверный токен отклонён, webhook установлен при добавлении');
   for (const inst of [A, B]) {
